@@ -1,13 +1,22 @@
 #![allow(non_camel_case_types)]
-use std::ffi::CString;
-
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
 
 use crate::{conversions::FFGLVal, ffi::ffgl2::*};
 use num_derive::FromPrimitive;
 
+/// Sanitizes a `&str` into a `CString` without panicking on interior NUL bytes.
+pub fn sanitize_cstring(s: &str) -> CString {
+    match CString::new(s) {
+        Ok(c) => c,
+        Err(_) => {
+            let cleaned: Vec<u8> = s.bytes().filter(|&b| b != 0).collect();
+            CString::new(cleaned).unwrap_or_default()
+        }
+    }
+}
+
 #[repr(u32)]
-#[derive(Default, FromPrimitive, Debug, Clone, Copy)]
+#[derive(Default, FromPrimitive, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParameterTypes {
     Boolean = FF_TYPE_BOOLEAN,
     Event = FF_TYPE_EVENT,
@@ -29,7 +38,7 @@ pub enum ParameterTypes {
 
 impl From<ParameterTypes> for FFGLVal {
     fn from(value: ParameterTypes) -> Self {
-        FFGLVal { num: value as u32 }
+        FFGLVal::from_u32(value as u32)
     }
 }
 
@@ -40,21 +49,21 @@ impl ParameterTypes {
 }
 
 #[repr(u32)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputStatus {
     NotInUse = FF_INPUT_NOTINUSE,
     InUse = FF_INPUT_INUSE,
 }
 
 #[repr(u32)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParameterUsages {
     Standard = FF_USAGE_STANDARD,
     FFT = FF_USAGE_FFT,
 }
 
 #[repr(u64)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParameterEventFlags {
     Visibility = FF_EVENT_FLAG_VISIBILITY,
     DisplayName = FF_EVENT_FLAG_DISPLAY_NAME,
@@ -62,13 +71,23 @@ pub enum ParameterEventFlags {
     Elements = FF_EVENT_FLAG_ELEMENTS,
 }
 
-//Param as a trait
+/// Static no-op fallback `ParamInfo` returned if a caller implements `param_info` without
+/// bounds-checking an out-of-range index. `entry.rs` also checks `index < num_params()` before
+/// querying `param_info`, so this serves as defense-in-depth against panics.
+pub struct FallbackParamInfo;
+
+pub static FALLBACK_PARAM_INFO: FallbackParamInfo = FallbackParamInfo;
+
+impl ParamInfo for FallbackParamInfo {
+    fn name(&self) -> &CStr {
+        c""
+    }
+}
+
 pub trait ParamInfo {
     fn name(&self) -> &CStr;
     fn display_name(&self) -> &str {
-        self.name()
-            .to_str()
-            .expect("Invalid UTF-8 in parameter name")
+        self.name().to_str().unwrap_or("")
     }
 
     fn usage(&self) -> ParameterUsages {
@@ -119,7 +138,9 @@ impl ParamValue for f32 {
     }
 
     fn set(&mut self, value: f32) {
-        *self = value;
+        if value.is_finite() {
+            *self = value;
+        }
     }
 }
 
@@ -137,10 +158,8 @@ pub struct SimpleParamInfo {
 
 impl SimpleParamInfo {
     pub fn new(name: &str) -> Self {
-        let name = CString::new(name).unwrap();
-
         SimpleParamInfo {
-            name,
+            name: sanitize_cstring(name),
             ..Default::default()
         }
     }
@@ -153,9 +172,8 @@ impl ParamInfo for SimpleParamInfo {
 
     fn display_name(&self) -> &str {
         self.display_name
-            .as_ref()
-            .map(String::as_str)
-            .unwrap_or(self.name.to_str().expect("Invalid UTF-8 in parameter name"))
+            .as_deref()
+            .unwrap_or_else(|| self.name.to_str().unwrap_or(""))
     }
 
     fn param_type(&self) -> ParameterTypes {
@@ -171,7 +189,7 @@ impl ParamInfo for SimpleParamInfo {
     }
 
     fn default_val(&self) -> f32 {
-        self.default.unwrap_or(self.param_type.default_value())
+        self.default.unwrap_or_else(|| self.param_type.default_value())
     }
 
     fn group(&self) -> &str {
@@ -180,7 +198,10 @@ impl ParamInfo for SimpleParamInfo {
 
     fn element_name(&self, index: usize) -> &CStr {
         if let Some(elements) = &self.elements {
-            &elements[index].0
+            elements
+                .get(index)
+                .map(|(name, _)| name.as_c_str())
+                .unwrap_or_else(|| self.name())
         } else {
             self.name()
         }
@@ -188,7 +209,10 @@ impl ParamInfo for SimpleParamInfo {
 
     fn element_value(&self, index: usize) -> f32 {
         if let Some(elements) = &self.elements {
-            elements[index].1
+            elements
+                .get(index)
+                .map(|(_, val)| *val)
+                .unwrap_or_else(|| self.default_val())
         } else {
             self.default_val()
         }

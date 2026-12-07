@@ -1,13 +1,12 @@
-use super::{info::ParamInfo, info::ParamValue};
+use super::info::{ParamInfo, ParamValue, FALLBACK_PARAM_INFO};
 
-///Handle the info for a collection of parameters. Allows for nested parameters.
+/// Handle the info for a collection of parameters. Allows for nested parameters.
 pub trait ParamInfoHandler {
     fn num_params(&self) -> usize;
     fn param_info(&self, index: usize) -> &dyn ParamInfo;
 }
-///Handle collection of parameter values. Allows for nested parameters.
-///
-/// Maybe theres some way to just use a Index and IndexMut implementation for this instead?
+
+/// Handle collection of parameter values. Allows for nested parameters.
 pub trait ParamValueHandler {
     fn get_param(&self, index: usize) -> f32;
     fn set_param(&mut self, index: usize, value: f32);
@@ -20,24 +19,28 @@ where
     fn get_param(&self, index: usize) -> f32 {
         let mut index = index;
         for p in self.iter() {
-            if index < p.num_params() {
+            let n = p.num_params();
+            if index < n {
                 return p.get_param(index);
             }
-            index -= p.num_params();
+            index -= n;
         }
-        panic!("Index out of bounds");
+        0.0
     }
 
     fn set_param(&mut self, index: usize, value: f32) {
+        if !value.is_finite() {
+            return;
+        }
         let mut index = index;
         for p in self.iter_mut() {
-            if index < p.num_params() {
+            let n = p.num_params();
+            if index < n {
                 p.set_param(index, value);
                 return;
             }
-            index -= p.num_params();
+            index -= n;
         }
-        panic!("Index out of bounds");
     }
 }
 
@@ -52,12 +55,13 @@ where
     fn param_info(&self, index: usize) -> &dyn ParamInfo {
         let mut index = index;
         for p in self.iter() {
-            if index < p.num_params() {
+            let n = p.num_params();
+            if index < n {
                 return p.param_info(index);
             }
-            index -= p.num_params();
+            index -= n;
         }
-        panic!("Index out of bounds");
+        &FALLBACK_PARAM_INFO
     }
 }
 

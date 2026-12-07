@@ -1,6 +1,6 @@
 [workspace.package]
 authors = ["Edward Taylor <dev@edt.nz>"]
-license = "	GPL-3.0-or-later"
+license = "GPL-3.0-or-later"
 homepage = "https://github.com/edeetee/ffgl-rs"
 repository = "https://github.com/edeetee/ffgl-rs"
 
@@ -19,7 +19,7 @@ default-members = ["ffgl-core"]
 
 # [lib]
 # crate-type = ["lib"]
-# panic = "abort"
+# panic = "unwind"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -36,4 +36,4 @@ debug = false
 # strip = true
 # lto = true
 # codegen-units = 1
-panic = "abort"
+panic = "unwind"

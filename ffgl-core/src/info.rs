@@ -1,12 +1,8 @@
 //! Use these to configure what the host expects from your plugin
 
-use std::ffi::c_void;
+use std::ffi::{c_char, CStr};
 
-use std::ffi::CStr;
-
-use num_derive::FromPrimitive;
-use num_derive::ToPrimitive;
-use num_traits::ToPrimitive;
+use num_derive::{FromPrimitive, ToPrimitive};
 
 use crate::ffi::ffgl2::*;
 
@@ -21,21 +17,18 @@ pub enum PluginType {
 
 #[derive(PartialEq)]
 pub enum FFGLVersion {
-    // V1_5,
     V2_1,
 }
 
 impl FFGLVersion {
     pub const fn major(&self) -> u32 {
         match self {
-            // FFGLVersion::V1_5 => 1,
             FFGLVersion::V2_1 => 2,
         }
     }
 
     pub const fn minor(&self) -> u32 {
         match self {
-            // FFGLVersion::V1_5 => 5,
             FFGLVersion::V2_1 => 1,
         }
     }
@@ -53,7 +46,7 @@ pub struct PluginInfo {
 }
 
 impl PluginInfo {
-    ///Converts to str, trimming null bytes
+    /// Converts `name` to `&str`, trimming trailing NUL bytes and falling back safely on non-UTF-8.
     pub fn name_str(&self) -> &str {
         let index_first_null = self
             .name
@@ -63,18 +56,24 @@ impl PluginInfo {
 
         let slice = &self.name[..index_first_null];
 
-        std::str::from_utf8(slice).expect("Invalid UTF-8")
+        match std::str::from_utf8(slice) {
+            Ok(s) => s,
+            Err(e) => std::str::from_utf8(&slice[..e.valid_up_to()]).unwrap_or(""),
+        }
     }
 
-    ///Converts the hash to a string, converting each character to a hex string
+    /// Converts `unique_id` to `&str`, falling back safely on non-UTF-8 bytes.
     pub fn id_hash_str(&self) -> &str {
-        std::str::from_utf8(&self.unique_id).expect("Invalid UTF-8")
+        match std::str::from_utf8(&self.unique_id) {
+            Ok(s) => s,
+            Err(e) => std::str::from_utf8(&self.unique_id[..e.valid_up_to()]).unwrap_or(""),
+        }
     }
 }
 
 pub fn plugin_info(
-    unique_id: &[i8; 4],
-    name: &[i8; 16],
+    unique_id: &[c_char; 4],
+    name: &[c_char; 16],
     plugin_type: PluginType,
 ) -> PluginInfoStruct {
     PluginInfoStruct {
@@ -82,9 +81,30 @@ pub fn plugin_info(
         APIMinorVersion: FFGL_VERSION_RESOLUME.minor(),
         PluginUniqueID: *unique_id,
         PluginName: *name,
-        PluginType: plugin_type.to_u32().unwrap(),
+        PluginType: plugin_type as u32,
     }
 }
+
+pub fn plugin_info_from_bytes(
+    unique_id: &[u8; 4],
+    name: &[u8; 16],
+    plugin_type: PluginType,
+) -> PluginInfoStruct {
+    let uid = unique_id.map(|b| b as c_char);
+    let nm = name.map(|b| b as c_char);
+    plugin_info(&uid, &nm, plugin_type)
+}
+
+/// Thread-safe transparent wrapper around `PluginExtendedInfoStruct` so `Op::GetExtendedInfo`
+/// can return a direct `#[repr(C)]` pointer without any `Option` discriminant offset.
+#[repr(transparent)]
+pub struct SyncExtendedInfo(pub PluginExtendedInfoStruct);
+
+// SAFETY: `Description` and `About` point exclusively to immutable `'static` `CStr` buffers
+// stored in `OnceLock`, and `FreeFrameExtendedDataBlock` is null.
+unsafe impl Send for SyncExtendedInfo {}
+// SAFETY: See `Send` safety comment above; all fields are immutable after initialization.
+unsafe impl Sync for SyncExtendedInfo {}
 
 pub const fn plugin_info_extended(
     about: &'static CStr,
@@ -93,9 +113,9 @@ pub const fn plugin_info_extended(
     PluginExtendedInfoStruct {
         PluginMajorVersion: 0,
         PluginMinorVersion: 0,
-        Description: about.as_ptr().cast_mut().cast(),
-        About: description.as_ptr().cast_mut().cast(),
+        Description: description.as_ptr().cast_mut().cast(),
+        About: about.as_ptr().cast_mut().cast(),
         FreeFrameExtendedDataSize: 0,
-        FreeFrameExtendedDataBlock: std::ptr::null::<c_void>() as *mut c_void,
+        FreeFrameExtendedDataBlock: std::ptr::null_mut(),
     }
 }

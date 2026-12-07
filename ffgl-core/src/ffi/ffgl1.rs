@@ -3,4 +3,10 @@
 #![allow(non_snake_case)]
 #![allow(unused)]
 #![allow(clashing_extern_declarations)]
+#![allow(
+    clippy::all,
+    clippy::undocumented_unsafe_blocks,
+    clippy::missing_transmute_annotations,
+    clippy::missing_safety_doc
+)]
 include!(concat!(env!("OUT_DIR"), "/ffgl1.rs"));

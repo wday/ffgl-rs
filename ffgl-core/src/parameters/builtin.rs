@@ -10,10 +10,9 @@ pub enum OverlayParams {
 
 impl ParamInfo for OverlayParams {
     fn name(&self) -> &CStr {
-        &CStr::from_bytes_with_nul(match self {
-            Self::Scale => b"Resize\0",
-        })
-        .unwrap()
+        match self {
+            Self::Scale => c"Resize",
+        }
     }
 
     fn param_type(&self) -> ParameterTypes {

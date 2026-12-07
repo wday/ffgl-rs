@@ -1,42 +1,41 @@
 //! This module provides a simplified way to implement a plugin
 //! 1. Implement [SimpleFFGLInstance] for your plugin
 //! 2. Call [crate::plugin_main] with a [SimpleFFGLHandler] and your instance type, such as:
-//!     ```rust plugin_main!(SimpleFFGLHandler<MyInstanceType>);```
+//!     ```ignore
+//!     plugin_main!(SimpleFFGLHandler<MyInstanceType>);
+//!     ```
 
-use super::FFGLHandler;
+use super::{FFGLHandler, FFGLInstance};
 
-use crate::parameters::ParamInfo;
-
+use crate::parameters::{ParamInfo, FALLBACK_PARAM_INFO};
 use crate::{FFGLData, GLInput};
 
-use super::FFGLInstance;
-
-///This is a handler that just delegates to a SimpleFFGLInstance
+/// This is a handler that just delegates to a [`SimpleFFGLInstance`].
 pub struct SimpleFFGLHandler<T: SimpleFFGLInstance> {
     pub(crate) _marker: std::marker::PhantomData<T>,
 }
 
-///Implement this trait for a plugin without any static state
+/// Implement this trait for a plugin without any static state.
 pub trait SimpleFFGLInstance: FFGLInstance + Send + Sync {
     fn new(inst_data: &FFGLData) -> Self;
 
     fn num_params() -> usize {
         0
     }
+
     fn param_info(_index: usize) -> &'static dyn ParamInfo {
-        panic!("No params")
+        &FALLBACK_PARAM_INFO
     }
 
     fn plugin_info() -> crate::info::PluginInfo;
 
     fn get_param(&self, _index: usize) -> f32 {
-        panic!("No params")
-    }
-    fn set_param(&mut self, _index: usize, _value: f32) {
-        panic!("No params")
+        0.0
     }
 
-    ///Called by [crate::conversions::Op::ProcessOpenGL] to draw the plugin
+    fn set_param(&mut self, _index: usize, _value: f32) {}
+
+    /// Called by [`crate::conversions::Op::ProcessOpenGL`] to draw the plugin.
     fn draw(&mut self, inst_data: &FFGLData, frame_data: GLInput);
 }
 
@@ -69,7 +68,11 @@ impl<T: SimpleFFGLInstance> FFGLHandler for SimpleFFGLHandler<T> {
     }
 
     fn param_info(&'static self, index: usize) -> &'static dyn ParamInfo {
-        T::param_info(index)
+        if index < T::num_params() {
+            T::param_info(index)
+        } else {
+            &FALLBACK_PARAM_INFO
+        }
     }
 
     fn plugin_info(&self) -> crate::info::PluginInfo {
